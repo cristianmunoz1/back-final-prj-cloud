@@ -1,0 +1,11 @@
+{
+  "name": "final-prj",
+  "version": "1.0.0",
+  "description": "",
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.943.0",
+    "@aws-sdk/lib-dynamodb": "^3.943.0",
+    "express": "^4.22.1",
+    "serverless-http": "^3.2.0"
+  }
+}
