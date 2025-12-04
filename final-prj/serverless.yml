@@ -13,32 +13,74 @@ stages:
 provider:
   name: aws
   runtime: nodejs20.x
+  region: us-east-1 # Especificar región explícitamente
+  stage: dev
+
+  # ========================================
+  # SEGURIDAD: PRINCIPIO DE MENOR PRIVILEGIO
+  # ========================================
   iam:
     role:
       statements:
+        # Permisos MÍNIMOS para DynamoDB
+        # Solo las operaciones que realmente usa handler.js
         - Effect: Allow
           Action:
-            - dynamodb:Query
-            - dynamodb:Scan
-            - dynamodb:GetItem
-            - dynamodb:PutItem
-            - dynamodb:UpdateItem
-            - dynamodb:DeleteItem
+            - dynamodb:GetItem # ✅ Usado en /login - buscar usuario por correo
+            - dynamodb:PutItem # ✅ Usado en /registro - crear nuevo usuario
+            # ❌ REMOVIDOS (no se usan en el código):
+            # - dynamodb:Query      # No se usa
+            # - dynamodb:Scan       # No se usa (costoso)
+            # - dynamodb:UpdateItem # No se usa
+            # - dynamodb:DeleteItem # No se usa
           Resource:
-            - Fn::GetAtt: [UsersTable, Arn]
+            - Fn::GetAtt: [UsersTable, Arn] # Solo acceso a nuestra tabla
+
+        # Permisos para CloudWatch Logs (obligatorios para debugging)
+        - Effect: Allow
+          Action:
+            - logs:CreateLogGroup
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+          Resource:
+            - "arn:aws:logs:${aws:region}:${aws:accountId}:log-group:/aws/lambda/${self:service}-${sls:stage}-*:*"
+
   environment:
     USERS_TABLE: ${param:tableName}
 
 functions:
   api:
     handler: handler.handler
+    timeout: 6 # Timeout apropiado
+    memorySize: 1024 # Memoria suficiente
     events:
       - httpApi:
           path: /
           method: ANY
+          # SEGURIDAD: CORS configurado (ajustar origin en producción)
+          cors:
+            allowedOrigins:
+              - "*" # ⚠️ Cambiar a tu dominio específico: https://tudominio.com
+            allowedHeaders:
+              - Content-Type
+              - Authorization
+            allowedMethods:
+              - GET
+              - POST
+              - OPTIONS
       - httpApi:
           path: /{proxy+}
           method: ANY
+          cors:
+            allowedOrigins:
+              - "*" # ⚠️ Cambiar a tu dominio específico
+            allowedHeaders:
+              - Content-Type
+              - Authorization
+            allowedMethods:
+              - GET
+              - POST
+              - OPTIONS
 
 resources:
   Resources:
@@ -53,3 +95,35 @@ resources:
             KeyType: HASH
         BillingMode: PAY_PER_REQUEST
         TableName: ${param:tableName}
+
+        # ========================================
+        # SEGURIDAD ADICIONAL EN LA TABLA
+        # ========================================
+
+        # Encriptación en reposo
+        SSESpecification:
+          SSEEnabled: true
+          SSEType: KMS # Usa AWS KMS para encriptación
+
+        # Backup continuo (Point-in-time recovery)
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+
+        # Protección contra eliminación accidental
+        DeletionProtectionEnabled: false # Cambiar a true en producción
+
+        # Tags para organización y costos
+        Tags:
+          - Key: Environment
+            Value: ${sls:stage}
+          - Key: Project
+            Value: final-prj-cloud
+          - Key: ManagedBy
+            Value: Serverless Framework
+          - Key: CostCenter
+            Value: Cloud Computing Course
+# ========================================
+# PLUGINS OPCIONALES (descomentar si los usas)
+# ========================================
+# plugins:
+#   - serverless-offline  # Para desarrollo local
